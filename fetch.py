@@ -1,0 +1,301 @@
+"""Writes one forecast file for each place of the app: the Central Weather Administration's township forecast laid over Open-Meteo's.
+
+Each file has the shape of an Open-Meteo reply, with more keys:
+  made  when it was written (seconds since 1970)
+  based when its Open-Meteo part was fetched
+  cwa   true if the forecast of the Central Weather Administration is in it
+  from  the first hour that comes from the Central Weather Administration
+
+Usage: CWA_KEY=... python3 fetch.py <folder with the last files> <folder for the new ones>
+"""
+import json, os, sys, time, urllib.error, urllib.parse, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+
+ZONE = timezone(timedelta(hours=8))
+CWA = 'https://opendata.cwa.gov.tw/api/v1/rest/datastore/F-D0047-%03d?format=JSON&Authorization='
+HOURLY = 'temperature_2m,apparent_temperature,precipitation,precipitation_probability,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,snowfall'
+WINDS = {'北': 0, '東北': 45, '東': 90, '東南': 135, '南': 180, '西南': 225, '西': 270, '西北': 315}
+
+
+def get(url, tries=4):
+    """The JSON behind an address. An error never names the address, because it can hold the key."""
+    for n in range(tries):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as reply:
+                return json.load(reply)
+        except urllib.error.HTTPError as error:
+            why = f'HTTP {error.code}'
+            if error.code in (400, 401, 403, 404):
+                break
+        except (OSError, ValueError) as error:
+            why = type(error).__name__
+        if n < tries - 1:
+            time.sleep(15 * (n + 1))
+    raise RuntimeError(f'{urllib.parse.urlsplit(url).netloc}: {why}')
+
+
+# ---------- Open-Meteo ----------
+
+def base(places):
+    """Open-Meteo's forecast for all places, with fine dust where it can be had."""
+    out = []
+    for i in range(0, len(places), 50):
+        part = places[i:i + 50]
+        where = 'latitude=%s&longitude=%s&timezone=Asia%%2FTaipei&past_days=1' % (
+            ','.join(str(p['lat']) for p in part), ','.join(str(p['lon']) for p in part))
+        found = get(f'https://api.open-meteo.com/v1/forecast?{where}&forecast_days=9&hourly={HOURLY}&daily=sunrise,sunset,moonrise,moonset,moon_phase')
+        if len(found) != len(part):
+            raise RuntimeError('Open-Meteo: wrong number of places')
+        try:
+            air = get(f'https://air-quality-api.open-meteo.com/v1/air-quality?{where}&forecast_days=7&hourly=pm2_5,dust')
+        except RuntimeError as error:
+            print('no fine dust:', error)
+            air = []
+        for place, dust in zip(found, air):
+            if dust['hourly']['time'][0] == place['hourly']['time'][0]:
+                place['hourly'].update(pm2_5=dust['hourly']['pm2_5'], dust=dust['hourly']['dust'])
+        out += [{'hourly': p['hourly'], 'daily': p['daily']} for p in found]
+        time.sleep(6)  # 600 places a minute are allowed
+    return out
+
+
+# ---------- Central Weather Administration ----------
+
+def elements(reply):
+    """{township code: {element: its times}}"""
+    return {place['Geocode']: {e['ElementName']: e['Time'] for e in place['WeatherElement']}
+            for county in reply['records']['Locations'] for place in county['Location']}
+
+
+def township_forecasts(key):
+    """The 3-day and the 1-week forecast of all townships. A county that fails is left out."""
+    def load(number):
+        try:
+            return elements(get(CWA % number + urllib.parse.quote(key)))
+        except (RuntimeError, KeyError, TypeError) as error:
+            print(f'F-D0047-{number:03d} failed:', error if isinstance(error, RuntimeError) else 'unknown shape')
+            return {}
+    near, week = {}, {}
+    with ThreadPoolExecutor(4) as pool:
+        for n, found in enumerate(pool.map(load, [i + d for i in range(1, 86, 4) for d in (0, 2)])):
+            (week if n % 2 else near).update(found)
+    return near, week
+
+
+def number(text):
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return None  # "-" and " " stand for no forecast
+
+
+class Hours:
+    """The hours of one place, counted from the first one of its Open-Meteo forecast."""
+
+    def __init__(self, place):
+        self.hourly = place['hourly']
+        self.start = datetime.fromisoformat(self.hourly['time'][0]).replace(tzinfo=ZONE)
+        self.count = len(self.hourly['time'])
+
+    def index(self, text):
+        return round((datetime.fromisoformat(text) - self.start).total_seconds() / 3600)
+
+    def spans(self, times):
+        """(first hour, last hour, values) of each period. Like Open-Meteo's sums, an hour stands for the 60 minutes before it."""
+        for t in times:
+            a, b = max(self.index(t['StartTime']) + 1, 0), min(self.index(t['EndTime']), self.count - 1)
+            if a <= b:
+                yield a, b, t['ElementValue'][0]
+
+    def points(self, times, name):
+        """{hour: value} of an element that is given for moments"""
+        found = {self.index(t['DataTime']): number(t['ElementValue'][0].get(name)) for t in times}
+        return {i: v for i, v in found.items() if v is not None and 0 <= i < self.count}
+
+
+def between(points):
+    """Fills the hours between known ones on a straight line."""
+    keys, out = sorted(points), dict(points)
+    for a, b in zip(keys, keys[1:]):
+        for i in range(a + 1, b):
+            out[i] = points[a] + (points[b] - points[a]) * (i - a) / (b - a)
+    return out
+
+
+def clouds(words):
+    """The least and the most cloud, in percent, that fit the words. The limits are those of the app's own words."""
+    sky = words.split('短暫')[0].split('局部')[0].split('午後')[0].split('陣雨')[0].split('雷')[0]
+    for word, low, high in (('晴時多雲', 28, 46), ('多雲時晴', 38, 49), ('多雲時陰', 77, 87), ('陰時多雲', 80, 89),
+                            ('晴', 0, 20), ('多雲', 55, 70), ('陰', 92, 100)):
+        if word in sky:
+            return low, high
+    return (80, 100) if any(c in words for c in '雨雪雷') else None
+
+
+def falling(words):
+    """(weather code, least millimetres an hour) of the rain or snow in the words, or None when it stays dry"""
+    if '雷' in words:
+        return 95, 1.5
+    if '雪' in words and '雨' not in words:
+        return 73, .7
+    if '豪雨' in words:
+        return 65, 15
+    if '大雨' in words:
+        return 65, 8
+    if '雨' in words:
+        return (61, .4) if any(w in words for w in ('短暫', '陣雨', '局部', '零星')) else (63, 1)
+    return None
+
+
+def paint(h, a, b, words, short):
+    """Gives the hours a to b the weather that the words tell of."""
+    limits = clouds(words)
+    if limits:
+        for i in range(a, b + 1):
+            h['cloud_cover'][i] = round(min(max(h['cloud_cover'][i] or 0, limits[0]), limits[1]))
+    fall = falling(words)
+    wet = range(a, b + 1)
+    if fall and not short:  # half a day: rain at the hours when Open-Meteo has it, else in the middle
+        hours = [i for i in wet if '午後' not in words or 12 < i % 24 <= 19]
+        wet = [i for i in hours if (h['precipitation'][i] or 0) >= .1] or hours[len(hours) // 4:len(hours) - len(hours) // 4]
+    for i in range(a, b + 1):
+        if fall and i in wet:
+            code, least = fall
+            h['precipitation'][i] = round(max(h['precipitation'][i] or 0, least), 1)
+            cold = '雪' in words and (h['temperature_2m'][i] or 9) <= 1.5
+            h['weather_code'][i] = 73 if cold else 63 if code == 73 else code
+            h['snowfall'][i] = max(h['snowfall'][i] or 0, .5) if cold else 0
+        else:
+            h['precipitation'][i] = h['snowfall'][i] = 0
+            cover = h['cloud_cover'][i] or 0
+            h['weather_code'][i] = 45 if '霧' in words else 0 if cover < 25 else 2 if cover < 75 else 3
+
+
+def lay_week(hours, week, after):
+    """The half days after the hour `after`: Open-Meteo's curve, moved to the highest and lowest temperature of the official forecast."""
+    h, shift = hours.hourly, {}
+    for name, value, best in (('最高溫度', 'MaxTemperature', max), ('最低溫度', 'MinTemperature', min)):
+        for a, b, v in hours.spans(week.get(name, [])):
+            day = 6 < a % 24 <= 18
+            known = [i for i in range(a, b + 1) if i > after and h['temperature_2m'][i] is not None]
+            if day == (best is max) and len(known) > 6 and number(v.get(value)) is not None:
+                i = best(known, key=lambda i: h['temperature_2m'][i])
+                shift[i] = number(v[value]) - h['temperature_2m'][i]
+    if shift:
+        first, last, line = min(shift), max(shift), between(shift)
+        for i in range(max(after + 1, 0), hours.count):
+            for name in ('temperature_2m', 'apparent_temperature'):
+                if h[name][i] is not None:
+                    h[name][i] = round(h[name][i] + line.get(min(max(i, first), last)), 1)
+    for a, b, v in hours.spans(week.get('風速', [])):
+        speed = number(v.get('WindSpeed'))
+        if speed is not None:
+            for i in range(max(a, after + 1), b + 1):
+                h['wind_speed_10m'][i] = round(speed * 3.6, 1)
+    for a, b, v in hours.spans(week.get('12小時降雨機率', [])):
+        chance = number(v.get('ProbabilityOfPrecipitation'))
+        if chance is not None:
+            for i in range(max(a, after + 1), b + 1):
+                h['precipitation_probability'][i] = round(chance)
+    for a, b, v in hours.spans(week.get('天氣現象', [])):
+        if b > after:
+            paint(h, max(a, after + 1), b, v['Weather'], short=False)
+
+
+def lay_near(hours, near):
+    """The next three days."""
+    h = hours.hourly
+    for name, value, to in (('溫度', 'Temperature', 'temperature_2m'), ('體感溫度', 'ApparentTemperature', 'apparent_temperature')):
+        for i, v in between(hours.points(near.get(name, []), value)).items():
+            h[to][i] = round(v, 1)
+    for i, v in between(hours.points(near.get('風速', []), 'WindSpeed')).items():
+        h['wind_speed_10m'][i] = round(v * 3.6, 1)
+    for t in near.get('風向', []):
+        i, way = hours.index(t['DataTime']), t['ElementValue'][0].get('WindDirection', '').strip('偏風')
+        if way in WINDS:
+            for j in range(max(i, 0), min(i + 3, hours.count)):
+                h['wind_direction_10m'][j] = WINDS[way]
+    for a, b, v in hours.spans(near.get('3小時降雨機率', [])):
+        chance = number(v.get('ProbabilityOfPrecipitation'))
+        if chance is not None:
+            h['precipitation_probability'][a:b + 1] = [round(chance)] * (b + 1 - a)
+    for a, b, v in hours.spans(near.get('天氣現象', [])):
+        paint(h, a, b, v['Weather'], short=True)
+
+
+def lay(place, near, week, last):
+    """Lays the official forecast over Open-Meteo's, and keeps the official hours of the last file that have passed since."""
+    hours = Hours(place)
+    known = sorted(hours.points(near.get('溫度', []), 'Temperature'))
+    if not known or '天氣現象' not in near:
+        return
+    # The shapes come from the net, so a surprise in one place must not spoil the others: work on a copy.
+    copy = Hours({'hourly': {k: list(v) for k, v in place['hourly'].items()}})
+    end = max(b for _, b, _ in hours.spans(near['天氣現象']))
+    lay_week(copy, week, end)
+    lay_near(copy, near)
+    first = known[0]
+    if last and last.get('cwa'):
+        old = last['hourly']
+        where = {t: i for i, t in enumerate(old['time'])}
+        names = [n for n in HOURLY.split(',') if n in old]
+        begin = first
+        for i in range(first + 1):  # the hour `first` still holds the weather of the 60 minutes before it
+            j = where.get(copy.hourly['time'][i])
+            if j is None or copy.hourly['time'][i] < last['from']:
+                continue
+            begin = min(begin, i)
+            for n in names:
+                if i < first or n in ('precipitation', 'snowfall', 'weather_code', 'precipitation_probability'):
+                    copy.hourly[n][i] = old[n][j]
+        first = begin
+    place['hourly'] = copy.hourly
+    place['cwa'] = True
+    place['from'] = copy.hourly['time'][first]
+
+
+# ---------- all together ----------
+
+def main(old, new):
+    places = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'places.json')))
+    near, week = township_forecasts(os.environ['CWA_KEY'].strip())
+    if not near:
+        sys.exit('No forecast from the Central Weather Administration.')
+    lasts, laid = [read(old, p['key']) for p in places], 0
+    try:
+        forecasts = base(places)
+    except RuntimeError as error:  # the free limit is per address, and GitHub's machines share theirs
+        if not all(lasts) or time.time() - min(f['based'] for f in lasts) > 172800:
+            sys.exit(f'No forecast to lay the official one over: {error}')
+        print('goes on with the last files:', error)
+        forecasts = [{'hourly': {k: list(v) for k, v in f['hourly'].items()}, 'daily': f['daily'], 'based': f['based']} for f in lasts]
+    os.makedirs(new, exist_ok=True)
+    for place, forecast, last in zip(places, forecasts, lasts):
+        now = int(time.time())
+        forecast.update(key=place['key'], made=now, based=forecast.get('based', now), cwa=False)
+        try:
+            lay(forecast, near.get(place['code'], {}), week.get(place['code'], {}), last)
+        except (KeyError, IndexError, TypeError, ValueError) as error:
+            print(place['key'], 'keeps Open-Meteo alone:', repr(error))
+        laid += forecast['cwa']
+        write(new, place['key'], forecast)
+    write(new, 'counties', [f for p, f in zip(places, forecasts) if p.get('county')])
+    print(f'{laid} of {len(places)} places have the official forecast')
+
+
+def read(folder, name):
+    try:
+        with open(os.path.join(folder, name + '.json')) as file:
+            return json.load(file)
+    except (OSError, ValueError):
+        return None
+
+
+def write(folder, name, value):
+    with open(os.path.join(folder, name + '.json'), 'w') as file:
+        json.dump(value, file, separators=(',', ':'))
+
+
+if __name__ == '__main__':
+    main(*sys.argv[1:3])

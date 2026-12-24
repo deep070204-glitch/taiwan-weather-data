@@ -1,0 +1,31 @@
+name: Weather
+# Every three hours: fetches the forecasts and puts them on the branch "data", always as one single commit so that the repository stays small.
+on:
+  schedule:
+    - cron: '40 */3 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+concurrency:
+  group: weather
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the forecasts
+        env:
+          CWA_KEY: ${{ secrets.CWA_KEY }}
+        run: |
+          git fetch -q --depth 1 origin data && git worktree add -q ../old FETCH_HEAD || mkdir -p ../old
+          python3 fetch.py ../old ../new
+      - name: Publish them
+        run: |
+          cd ../new
+          git init -q -b data
+          git add .
+          git -c user.name=weather -c user.email=weather@users.noreply.github.com commit -qm "Forecasts of $(TZ=Asia/Taipei date '+%F %H:%M')"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ github.token }}' | base64 -w0)" push -qf "https://github.com/$GITHUB_REPOSITORY" data
