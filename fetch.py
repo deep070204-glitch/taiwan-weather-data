@@ -8,7 +8,7 @@ Each file has the shape of an Open-Meteo reply, with more keys:
 
 Usage: CWA_KEY=... python3 fetch.py <folder with the last files> <folder for the new ones>
 """
-import json, os, sys, time, urllib.error, urllib.parse, urllib.request
+import gzip, json, os, sys, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
@@ -22,8 +22,9 @@ def get(url, tries=4):
     """The JSON behind an address. An error never names the address, because it can hold the key."""
     for n in range(tries):
         try:
-            with urllib.request.urlopen(url, timeout=60) as reply:
-                return json.load(reply)
+            with urllib.request.urlopen(urllib.request.Request(url, headers={'Accept-Encoding': 'gzip'}), timeout=60) as reply:
+                body = reply.read()
+                return json.loads(gzip.decompress(body) if reply.headers.get('Content-Encoding') == 'gzip' else body)
         except urllib.error.HTTPError as error:
             why = f'HTTP {error.code}'
             if error.code in (400, 401, 403, 404):
@@ -71,13 +72,16 @@ def elements(reply):
 def township_forecasts(key):
     """The 3-day and the 1-week forecast of all townships. A county that fails is left out."""
     def load(number):
+        begin = time.time()
         try:
-            return elements(get(CWA % number + urllib.parse.quote(key)))
+            found = elements(get(CWA % number + urllib.parse.quote(key)))
+            print(f'F-D0047-{number:03d}: {len(found)} townships, {time.time() - begin:.0f} s', flush=True)
+            return found
         except (RuntimeError, KeyError, TypeError) as error:
-            print(f'F-D0047-{number:03d} failed:', error if isinstance(error, RuntimeError) else 'unknown shape')
+            print(f'F-D0047-{number:03d} failed:', error if isinstance(error, RuntimeError) else 'unknown shape', flush=True)
             return {}
     near, week = {}, {}
-    with ThreadPoolExecutor(4) as pool:
+    with ThreadPoolExecutor(8) as pool:
         for n, found in enumerate(pool.map(load, [i + d for i in range(1, 86, 4) for d in (0, 2)])):
             (week if n % 2 else near).update(found)
     return near, week
@@ -224,7 +228,7 @@ def lay_near(hours, near):
         paint(h, a, b, v['Weather'], short=True)
 
 
-def lay(place, near, week, last):
+def lay(place, near, week, last, foggy):
     """Lays the official forecast over Open-Meteo's, and keeps the official hours of the last file that have passed since."""
     hours = Hours(place)
     known = sorted(hours.points(near.get('溫度', []), 'Temperature'))
@@ -232,6 +236,8 @@ def lay(place, near, week, last):
         return
     # The shapes come from the net, so a surprise in one place must not spoil the others: work on a copy.
     copy = Hours({'hourly': {k: list(v) for k, v in place['hourly'].items()}})
+    if not foggy:
+        copy.hourly['weather_code'] = [3 if c in (45, 48) else c for c in copy.hourly['weather_code']]
     end = max(b for _, b, _ in hours.spans(near['天氣現象']))
     lay_week(copy, week, end)
     lay_near(copy, near)
@@ -275,7 +281,7 @@ def main(old, new):
         now = int(time.time())
         forecast.update(key=place['key'], made=now, based=forecast.get('based', now), cwa=False)
         try:
-            lay(forecast, near.get(place['code'], {}), week.get(place['code'], {}), last)
+            lay(forecast, near.get(place['code'], {}), week.get(place['code'], {}), last, place.get('foggy', False))
         except (KeyError, IndexError, TypeError, ValueError) as error:
             print(place['key'], 'keeps Open-Meteo alone:', repr(error))
         laid += forecast['cwa']
