@@ -27,38 +27,50 @@ def get(url, tries=4):
                 return json.loads(gzip.decompress(body) if reply.headers.get('Content-Encoding') == 'gzip' else body)
         except urllib.error.HTTPError as error:
             why = f'HTTP {error.code}'
+            if error.code == 429:
+                why += ' ' + error.read(200).decode(errors='replace')
             if error.code in (400, 401, 403, 404):
                 break
         except (OSError, ValueError) as error:
             why = type(error).__name__
         if n < tries - 1:
+            print(urllib.parse.urlsplit(url).netloc, why, flush=True)
             time.sleep(15 * (n + 1))
     raise RuntimeError(f'{urllib.parse.urlsplit(url).netloc}: {why}')
 
 
 # ---------- Open-Meteo ----------
 
-def base(places):
-    """Open-Meteo's forecast for all places, with fine dust where it can be had."""
+def meteo(host, places, more):
+    """One reply for each place."""
     out = []
     for i in range(0, len(places), 50):
         part = places[i:i + 50]
-        where = 'latitude=%s&longitude=%s&timezone=Asia%%2FTaipei&past_days=1' % (
-            ','.join(str(p['lat']) for p in part), ','.join(str(p['lon']) for p in part))
-        found = get(f'https://api.open-meteo.com/v1/forecast?{where}&forecast_days=9&hourly={HOURLY}&daily=sunrise,sunset,moonrise,moonset,moon_phase')
+        found = get(f'https://{host}?latitude=%s&longitude=%s&timezone=Asia%%2FTaipei&past_days=1&{more}' % (
+            ','.join(str(p['lat']) for p in part), ','.join(str(p['lon']) for p in part)))
         if len(found) != len(part):
             raise RuntimeError('Open-Meteo: wrong number of places')
-        try:
-            air = get(f'https://air-quality-api.open-meteo.com/v1/air-quality?{where}&forecast_days=7&hourly=pm2_5,dust')
-        except RuntimeError as error:
-            print('no fine dust:', error)
-            air = []
-        for place, dust in zip(found, air):
-            if dust['hourly']['time'][0] == place['hourly']['time'][0]:
-                place['hourly'].update(pm2_5=dust['hourly']['pm2_5'], dust=dust['hourly']['dust'])
-        out += [{'hourly': p['hourly'], 'daily': p['daily']} for p in found]
-        time.sleep(6)  # 600 places a minute are allowed
+        out += found
+        print(host, len(out), flush=True)
+        time.sleep(8)  # 600 calls a minute are allowed, and a place with many values counts as more than one
     return out
+
+
+def base(places):
+    """Open-Meteo's forecast for all places, with fine dust where it can be had."""
+    found = meteo('api.open-meteo.com/v1/forecast', places, f'forecast_days=9&hourly={HOURLY}&daily=sunrise,sunset,moonrise,moonset,moon_phase')
+    counties = [p for p in places if p.get('county')]  # the model of the dust is so coarse that one point for each county will do
+    try:
+        air = meteo('air-quality-api.open-meteo.com/v1/air-quality', counties, 'forecast_days=7&hourly=pm2_5,dust')
+        dusts = {p['code'][:5]: a['hourly'] for p, a in zip(counties, air)}
+    except RuntimeError as error:
+        print('no fine dust:', error)
+        dusts = {}
+    for place, forecast in zip(places, found):
+        dust = dusts.get(place['code'][:5])
+        if dust and dust['time'][0] == forecast['hourly']['time'][0]:
+            forecast['hourly'].update(pm2_5=dust['pm2_5'], dust=dust['dust'])
+    return [{'hourly': f['hourly'], 'daily': f['daily']} for f in found]
 
 
 # ---------- Central Weather Administration ----------
