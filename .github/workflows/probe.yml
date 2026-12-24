@@ -1,0 +1,19 @@
+name: Probe
+on:
+  push:
+    branches: [probe]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      CWA_KEY: ${{ secrets.CWA_KEY }}
+    steps:
+      - run: |
+          echo "key length ${#CWA_KEY}, begins like a key: $([[ "$CWA_KEY" == CWA-* ]] && echo yes || echo no)"
+          t() { curl -sS --compressed -m 40 -o out -w "$1 %{http_code} connect %{time_connect} total %{time_total} bytes %{size_download}\n" "$2" 2>&1 | sed "s/$CWA_KEY/KEY/g"; }
+          t page "https://opendata.cwa.gov.tw/index" || true
+          t near "https://opendata.cwa.gov.tw/api/v1/rest/datastore/F-D0047-057?format=JSON&Authorization=$CWA_KEY" || true
+          head -c 200 out | sed "s/$CWA_KEY/KEY/g"; echo
+          t meteo "https://api.open-meteo.com/v1/forecast?latitude=25&longitude=121&hourly=temperature_2m&forecast_days=1"; head -c 150 out; echo
+          t air "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=25&longitude=121&hourly=dust&forecast_days=1"; head -c 150 out; echo
