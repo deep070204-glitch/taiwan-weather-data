@@ -1,8 +1,8 @@
 name: Weather
-# Every three hours: fetches the forecasts and puts them on the branch "data", always as one single commit so that the repository stays small.
+# Every two hours (GitHub now and then skips a run): fetches the forecasts and puts them on the branch "data", always as one single commit so that the repository stays small.
 on:
   schedule:
-    - cron: '40 */3 * * *'
+    - cron: '23 */2 * * *'
   workflow_dispatch:
   push:
     branches: [main]
