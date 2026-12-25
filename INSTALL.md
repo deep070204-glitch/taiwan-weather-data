@@ -1,0 +1,29 @@
+# 天氣小島測試版
+
+免費，需要自己用側載工具簽名安裝。
+
+## 支援的系統
+
+- iPhone：iOS 17.0 以上
+- iPad：iPadOS 17.0 以上
+
+## 推薦的側載工具
+
+- [BariStore](https://barismd.github.io/BariStore/)
+- [AltLoad](https://altload.org/)
+- [SideStore](https://sidestore.io)
+- [iLoader X](https://iamgasgass.github.io/iLoaderX)
+- [AltStore](https://altstore.io)
+
+安裝方法和支援的 iOS 版本請看各工具的官網，也請只從官網下載。
+
+> **注意：** 如果側載工具不支援小工具，App 可以正常使用，但小工具會無法顯示。
+
+## 下載
+
+- 直接下載：[ipa 檔](https://github.com/deep070204-glitch/taiwan-weather-data/releases/latest)
+- 加入來源，之後會收到更新：`https://raw.githubusercontent.com/deep070204-glitch/taiwan-weather-data/main/source.json`
+
+第一次打開按「領取邀請碼」就能開始用。名額有限，每台裝置領一組，領完為止。
+
+© 2026 IPJ.TW 版權所有
