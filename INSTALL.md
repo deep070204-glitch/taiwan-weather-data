@@ -21,7 +21,7 @@
 
 ## 下載
 
-- 直接下載：[ipa 檔](https://github.com/deep070204-glitch/taiwan-weather-data/releases/latest)
+- 直接下載：[天氣小島 0.9（ipa 檔，41 MB）](https://raw.githubusercontent.com/deep070204-glitch/taiwan-weather-data/download/TaiwanWeather-0.9.ipa)
 - 加入來源，之後會收到更新：`https://raw.githubusercontent.com/deep070204-glitch/taiwan-weather-data/main/source.json`
 
 第一次打開按「領取邀請碼」就能開始用。名額有限，每台裝置領一組，領完為止。

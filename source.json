@@ -18,7 +18,7 @@
      "buildVersion": "9",
      "date": "2026-12-25",
      "localizedDescription": "第一個公開測試版。按「領取邀請碼」就能開始用，iPhone 和 iPad 都可以裝。",
-     "downloadURL": "https://github.com/deep070204-glitch/taiwan-weather-data/releases/download/v0.9/TaiwanWeather-0.9.ipa",
+     "downloadURL": "https://raw.githubusercontent.com/deep070204-glitch/taiwan-weather-data/download/TaiwanWeather-0.9.ipa",
      "size": 40886496,
      "minOSVersion": "17.0"
     }
