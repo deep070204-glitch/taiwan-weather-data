@@ -29,3 +29,4 @@ jobs:
           git add .
           git -c user.name=weather -c user.email=weather@users.noreply.github.com commit -qm "Forecasts of $(TZ=Asia/Taipei date '+%F %H:%M')"
           git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ github.token }}' | base64 -w0)" push -qf "https://github.com/$GITHUB_REPOSITORY" data
+
