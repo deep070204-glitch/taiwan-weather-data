@@ -14,12 +14,12 @@
    "category": "utilities",
    "versions": [
     {
-     "version": "0.9",
-     "buildVersion": "9",
+     "version": "0.10",
+     "buildVersion": "10",
      "date": "2026-12-25",
-     "localizedDescription": "第一個公開測試版。按「領取邀請碼」就能開始用，iPhone 和 iPad 都可以裝。",
-     "downloadURL": "https://raw.githubusercontent.com/deep070204-glitch/taiwan-weather-data/download/TaiwanWeather-0.9.ipa",
-     "size": 40886496,
+     "localizedDescription": "・台北市、新北市、基隆市每一區都有自己的小島，新增 40 座\n・小島可以用兩指或點兩下放大，最多 4 倍\n・雲會飄，船、纜車、瀑布都會動\n・聖誕樹的燈會閃，夜裡的雪橇和飛機有燈光\n・太陽雨只在白天出現，彩虹出現時不再下雨",
+     "downloadURL": "https://raw.githubusercontent.com/deep070204-glitch/taiwan-weather-data/download/TaiwanWeather-0.10.ipa",
+     "size": 57801275,
      "minOSVersion": "17.0"
     }
    ],
