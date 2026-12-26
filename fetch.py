@@ -8,8 +8,9 @@ Each file has the shape of an Open-Meteo reply, with more keys:
   was   what was forecast for the hours that now hold what the rain gauges measured
   seen  the hours that hold it
   uv    the highest UV index of each day
+  air   what the nearest air quality station of the Ministry of Environment measured last
 
-Usage: CWA_KEY=... python3 fetch.py <folder with the last files> <folder for the new ones>
+Usage: CWA_KEY=... MOENV_KEY=... python3 fetch.py <folder with the last files> <folder for the new ones>
 While the last files are younger than 80 minutes, only the gauges are read, to stay within Open-Meteo's free limit.
 """
 import gzip, json, math, os, sys, time, urllib.error, urllib.parse, urllib.request
@@ -19,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 ZONE = timezone(timedelta(hours=8))
 CWA = 'https://opendata.cwa.gov.tw/api/v1/rest/datastore/F-D0047-%03d?format=JSON&Authorization='
 STATIONS = 'https://opendata.cwa.gov.tw/api/v1/rest/datastore/%s?format=JSON&Authorization='
+AIR = 'https://data.moenv.gov.tw/api/v2/aqx_p_432?limit=1000&sort=ImportDate%20desc&format=JSON&api_key='
 HOURLY = 'temperature_2m,apparent_temperature,precipitation,precipitation_probability,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,snowfall'
 WINDS = {'北': 0, '東北': 45, '東': 90, '東南': 135, '南': 180, '西南': 225, '西': 270, '西北': 315}
 
@@ -394,6 +396,24 @@ def measure(place, forecast, gauges, sky, now=None):
     return mm
 
 
+def air_stations(key):
+    """The stations for air quality, as (latitude, longitude, {aqi, pm, site, at})"""
+    reply = get(AIR + urllib.parse.quote(key))
+    found = {}
+    for s in reply if isinstance(reply, list) else reply['records']:
+        try:
+            aqi, at = number(s['aqi']), datetime.strptime(s['publishtime'].replace('/', '-')[:16], '%Y-%m-%d %H:%M').replace(tzinfo=ZONE).timestamp()
+            if aqi is None or aqi < 0 or not -600 < time.time() - at < 10800:
+                continue
+            pm = number(s.get('pm2.5_avg'))
+            if s['sitename'] not in found or at > found[s['sitename']][2]['at']:
+                found[s['sitename']] = float(s['latitude']), float(s['longitude']), {'aqi': round(aqi), 'pm': pm, 'site': s['sitename'], 'at': int(at)}
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+    print(f'air quality: {len(found)} stations', flush=True)
+    return list(found.values())
+
+
 # ---------- all together ----------
 
 def renew(places, lasts, key):
@@ -412,6 +432,8 @@ def renew(places, lasts, key):
     for place, forecast, last in zip(places, forecasts, lasts):
         now = int(time.time())
         forecast.update(key=place['key'], made=now, based=forecast.get('based', now), cwa=False)
+        if last and last.get('air'):
+            forecast['air'] = last['air']
         try:
             forecast['uv'] = ultraviolet(week.get(place['code'], {}), last)
             lay(forecast, near.get(place['code'], {}), week.get(place['code'], {}), last, place.get('foggy', False))
@@ -438,6 +460,19 @@ def main(old, new):
         print(f'rain now: {sum(bool(m) for m in told)}, dry: {told.count(0)}, unknown: {told.count(None)}')
     except (RuntimeError, KeyError, TypeError, ValueError) as error:
         print('no measurements:', repr(error))
+    for forecast in forecasts:
+        if time.time() - forecast.get('air', {}).get('at', 0) > 10800:
+            forecast.pop('air', None)
+    if os.environ.get('MOENV_KEY', '').strip():
+        try:
+            air = air_stations(os.environ['MOENV_KEY'].strip())
+            for place, forecast in zip(places, forecasts):
+                near = nearest(place, air, 1, 25)
+                if near:
+                    forecast['air'] = near[0]
+            print(f"air quality for {sum('air' in f for f in forecasts)} places")
+        except (RuntimeError, KeyError, TypeError, ValueError) as error:
+            print('no air quality:', repr(error))
     os.makedirs(new, exist_ok=True)
     for place, forecast in zip(places, forecasts):
         write(new, place['key'], forecast)

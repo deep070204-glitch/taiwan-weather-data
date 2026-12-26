@@ -19,6 +19,7 @@ jobs:
       - name: Fetch the forecasts
         env:
           CWA_KEY: ${{ secrets.CWA_KEY }}
+          MOENV_KEY: ${{ secrets.MOENV_KEY }}
           RENEW: ${{ github.event_name == 'push' && '1' || '' }}
         run: |
           git fetch -q --depth 1 origin data && git worktree add -q ../old FETCH_HEAD || mkdir -p ../old
