@@ -10,4 +10,16 @@ jobs:
       - uses: actions/checkout@v4
       - env:
           CWA_KEY: ${{ secrets.CWA_KEY }}
-        run: python3 probe.py
+          MOENV_KEY: ${{ secrets.MOENV_KEY }}
+          RENEW: ${{ github.event_name == 'push' && '1' || '' }}
+        run: |
+          git fetch -q --depth 1 origin data && git worktree add -q ../old FETCH_HEAD || mkdir -p ../old
+          python3 fetch.py ../old ../new
+      - name: Publish them
+        run: |
+          cd ../new
+          git init -q -b data
+          git add .
+          git -c user.name=weather -c user.email=weather@users.noreply.github.com commit -qm "Forecasts of $(TZ=Asia/Taipei date '+%F %H:%M')"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ github.token }}' | base64 -w0)" push -qf "https://github.com/$GITHUB_REPOSITORY" data
+
