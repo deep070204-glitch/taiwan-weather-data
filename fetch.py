@@ -397,7 +397,7 @@ def measure(place, forecast, gauges, sky, now=None):
 
 
 def air_stations(key):
-    """The stations for air quality, as (latitude, longitude, {aqi, pm, site, at})"""
+    """The stations for air quality, as (latitude, longitude, {aqi, pm, pm10, site, at})"""
     reply = get(AIR + urllib.parse.quote(key))
     found = {}
     for s in reply if isinstance(reply, list) else reply['records']:
@@ -407,7 +407,7 @@ def air_stations(key):
                 continue
             pm = number(s.get('pm2.5_avg'))
             if s['sitename'] not in found or at > found[s['sitename']][2]['at']:
-                found[s['sitename']] = float(s['latitude']), float(s['longitude']), {'aqi': round(aqi), 'pm': pm, 'site': s['sitename'], 'at': int(at)}
+                found[s['sitename']] = float(s['latitude']), float(s['longitude']), {'aqi': round(aqi), 'pm': pm, 'pm10': number(s.get('pm10_avg')), 'site': s['sitename'], 'at': int(at)}
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
     print(f'air quality: {len(found)} stations', flush=True)
