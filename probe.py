@@ -1,35 +1,15 @@
 import subprocess;subprocess.run('git fetch -q --depth 1 origin data',shell=True)
-import os,json,math,urllib.parse,statistics as st
-import fetch as f
-from datetime import datetime
-key=os.environ['CWA_KEY'].strip();S={}
-for n in ('O-A0001-001','O-A0003-001'):
-    R=f.get(f.STATIONS%n+urllib.parse.quote(key))['records']['Station'];print(n,len(R))
-    if n=='O-A0001-001': print(json.dumps(R[0],ensure_ascii=False)[:1500])
-    for s in R:
-        c=next(c for c in s['GeoInfo']['Coordinates'] if c['CoordinateName']=='WGS84');t=f.number(s['WeatherElement'].get('AirTemperature'))
-        if t is None or t<-40: continue
-        S[s['StationId']]=(float(c['StationLatitude']),float(c['StationLongitude']),t,float(s['GeoInfo'].get('StationAltitude') or 0),s['StationName'],s['ObsTime']['DateTime'][11:16],n[4:7],s['WeatherElement'].get('WindSpeed'),s['WeatherElement'].get('RelativeHumidity'))
-print(len(S))
-far=lambda a,b,s:math.hypot((s[0]-a)*111,(s[1]-b)*111*math.cos(math.radians(a)))
-P=json.load(open('places.json'));E={}
-import urllib.request
-for i in range(0,len(P),100):
-    b=P[i:i+100]
-    try: E.update(zip([p['key'] for p in b],json.load(urllib.request.urlopen('https://api.open-meteo.com/v1/elevation?latitude='+','.join(str(p['lat']) for p in b)+'&longitude='+','.join(str(p['lon']) for p in b),timeout=15))['elevation']))
-    except Exception as e: print('elevation',e)
-print('ELEV',json.dumps({k:round(v) for k,v in E.items()}))
-z=(25.0685,121.5335)
-for s in sorted(S.values(),key=lambda s:far(*z,s))[:12]: print(round(far(*z,s),1),s)
-import urllib.request
-D=[]
+import os,json,statistics as st,fetch as f
+g,sky,warm=f.stations(os.environ['CWA_KEY'].strip());print(len(warm),'thermometers')
+P=json.load(open('places.json'));A=[];B=[];n=0;names={'63000040':'中山區','kaohsiung':'','taichung':'','hualien':'','tainan':'','taipei':'','63000100':'','lienchiang':'','10008130':'','10015110':''}
 for p in P:
-    try: x=json.loads(subprocess.run(['git','show',f'FETCH_HEAD:{p["key"]}.json'],capture_output=True).stdout)
-    except Exception: continue
-    h=x['hourly'];v=h['temperature_2m'][h['time'].index(f.this_hour())]
-    n=[s for s in S.values() if far(p['lat'],p['lon'],s)<12 and abs(s[3]-E.get(p['key'],0))<150];n.sort(key=lambda s:far(p['lat'],p['lon'],s));n=n[:3]
-    if not n: print('none',p['key'],E.get(p['key']));continue
-    m=n[0][2]+(n[0][3]-E.get(p['key'],0))*.006
-    D.append((v-m,p['key'],v,[(s[4],s[2],s[3]) for s in n],E.get(p['key'])))
-e=[d[0] for d in D];print(len(e),'bias',st.mean(e),'mean abs',st.mean(map(abs,e)),'over 2:',sum(abs(x)>=2 for x in e))
-for d in sorted(D,key=lambda d:-abs(d[0]))[:25]: print(round(d[0],1),*d[1:])
+    x=json.loads(subprocess.run(['git','show',f'FETCH_HEAD:{p["key"]}.json'],capture_output=True).stdout);h=x['hourly'];i=h['time'].index(f.this_hour());v=h['temperature_2m'][i]
+    level=[s for s in warm if abs(s[2][1]-p['alt'])<150]
+    near=f.nearest(p,[(a,b,(a,b,c)) for a,b,c in level],1,12)
+    if near:
+        o=near[0];rest=[s for s in warm if (s[0],s[1])!=o[:2]];q=dict(p,lat=o[0],lon=o[1],alt=o[2][1]);e=f.degrees_now(q,rest)
+        if e is not None: A.append(abs(e-o[2][0]));B.append(abs(v+(p['alt']-o[2][1])*.006-o[2][0]))
+    off=f.adjust(p,x,warm)
+    n+=off is not None
+    if p['key'] in names or off is not None and abs(off)>3.2: print(p['key'],p['alt'],'forecast',v,'now',h['temperature_2m'][i:i+7],'feels',h['apparent_temperature'][i])
+print(n,'places; at a station left out: stations miss by',round(st.mean(A),2),'forecast by',round(st.mean(B),2),len(A),'over 2:',sum(a>=2 for a in A),sum(b>=2 for b in B))
