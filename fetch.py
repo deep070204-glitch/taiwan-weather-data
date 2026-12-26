@@ -7,6 +7,7 @@ Each file has the shape of an Open-Meteo reply, with more keys:
   from  the first hour that comes from the Central Weather Administration
   was   what was forecast for the hours that now hold what the rain gauges measured
   seen  the hours that hold it
+  uv    the highest UV index of each day
 
 Usage: CWA_KEY=... python3 fetch.py <folder with the last files> <folder for the new ones>
 While the last files are younger than 80 minutes, only the gauges are read, to stay within Open-Meteo's free limit.
@@ -249,6 +250,17 @@ def lay_near(hours, near):
         paint(h, a, b, v['Weather'], short=True)
 
 
+def ultraviolet(week, last):
+    """{day: the highest UV index of that day}. The forecast drops a day once it has begun, so the last file still knows today."""
+    yesterday = (datetime.now(ZONE) - timedelta(days=1)).strftime('%Y-%m-%d')
+    found = {day: v for day, v in ((last or {}).get('uv') or {}).items() if day >= yesterday}
+    for t in week.get('紫外線指數', []):
+        value = number(t['ElementValue'][0].get('UVIndex'))
+        if value is not None and value >= 0:
+            found[t['StartTime'][:10]] = round(value)
+    return found
+
+
 def lay(place, near, week, last, foggy):
     """Lays the official forecast over Open-Meteo's, and keeps the official hours of the last file that have passed since."""
     hours = Hours(place)
@@ -401,6 +413,7 @@ def renew(places, lasts, key):
         now = int(time.time())
         forecast.update(key=place['key'], made=now, based=forecast.get('based', now), cwa=False)
         try:
+            forecast['uv'] = ultraviolet(week.get(place['code'], {}), last)
             lay(forecast, near.get(place['code'], {}), week.get(place['code'], {}), last, place.get('foggy', False))
         except (KeyError, IndexError, TypeError, ValueError) as error:
             print(place['key'], 'keeps Open-Meteo alone:', repr(error))
