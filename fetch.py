@@ -354,13 +354,15 @@ def measure(place, forecast, gauges, sky, now=None):
     h = forecast['hourly']
     restore(forecast, now)
     where = {t: i for i, t in enumerate(h['time'])}
-    begin = this_hour(now)
+    clock, begin = datetime.fromtimestamp(now or time.time(), ZONE), this_hour(now)
     seen = [t for t in forecast.pop('seen', []) if t in where and t <= begin]
     mm = rain_now(nearest(place, gauges, 3, 10), nearest(place, sky, 1, 10))
     i = where.get(begin)
     if mm is not None and i is not None and i + 1 < len(h['time']):
         was = {}
-        for j in (i, i + 1):
+        # The app draws a mixture of two hours, so from half past on the hour after the next shows already; it stays dry when it was to rain little.
+        dry_on = not mm and clock.minute >= 30 and i + 2 < len(h['time']) and (h['precipitation'][i + 2] or 0) < 1
+        for j in (i, i + 1, i + 2) if dry_on else (i, i + 1):
             if (h['snowfall'][j] or 0) > 0 or h['temperature_2m'][j] is None or h['temperature_2m'][j] < 2:
                 continue  # the gauges do not measure snow
             was[h['time'][j]] = [h[n][j] for n in MEASURED]
