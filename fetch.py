@@ -149,6 +149,9 @@ def clouds(words):
     return (80, 100) if any(c in words for c in '雨雪雷') else None
 
 
+SPOTTY = '短暫', '陣雨', '局部', '零星'
+
+
 def falling(words):
     """(weather code, least millimetres an hour) of the rain or snow in the words, or None when it stays dry"""
     if '雷' in words:
@@ -160,12 +163,12 @@ def falling(words):
     if '大雨' in words:
         return 65, 8
     if '雨' in words:
-        return (61, .4) if any(w in words for w in ('短暫', '陣雨', '局部', '零星')) else (63, 1)
+        return (61, .4) if any(w in words for w in SPOTTY) else (63, 1)
     return None
 
 
 def paint(h, a, b, words, short):
-    """Gives the hours a to b the weather that the words tell of."""
+    """Gives the hours a to b the weather that the words tell of. The chance of rain must be in `h` already."""
     limits = clouds(words)
     if limits:
         for i in range(a, b + 1):
@@ -175,6 +178,8 @@ def paint(h, a, b, words, short):
     if fall and not short:  # half a day: rain at the hours when Open-Meteo has it, else in the middle
         hours = [i for i in wet if '午後' not in words or 12 < i % 24 <= 19]
         wet = [i for i in hours if (h['precipitation'][i] or 0) >= .1] or hours[len(hours) // 4:len(hours) - len(hours) // 4]
+    elif fall and any(w in words for w in SPOTTY):  # rain now and then: only in the hours when Open-Meteo has it too, or when it is likely
+        wet = [i for i in wet if (h['precipitation'][i] or 0) >= .1 or (h['precipitation_probability'][i] or 0) >= 50]
     for i in range(a, b + 1):
         if fall and i in wet:
             code, least = fall
@@ -267,6 +272,12 @@ def lay(place, near, week, last, foggy):
             for n in names:
                 if i < first or n in ('precipitation', 'snowfall', 'weather_code', 'precipitation_probability'):
                     copy.hourly[n][i] = old[n][j]
+            fresh = place['hourly']
+            if (old['precipitation'][j] or 0) >= .1 > (fresh['precipitation'][i] or 0) and (old['precipitation_probability'][j] or 0) < 50:
+                # unlikely rain that has not come, as Open-Meteo knows by now
+                copy.hourly['precipitation'][i] = copy.hourly['snowfall'][i] = 0
+                cover = copy.hourly['cloud_cover'][i] or 0
+                copy.hourly['weather_code'][i] = 0 if cover < 25 else 2 if cover < 75 else 3
         first = begin
     place['hourly'] = copy.hourly
     place['cwa'] = True
