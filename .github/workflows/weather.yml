@@ -1,5 +1,5 @@
 name: Weather
-# Tries three times an hour, because GitHub skips most scheduled runs (with one every two hours the data got 6 to 8 hours old); a run ends at once while the data is younger than 80 minutes, to stay within Open-Meteo's free limit. It fetches the forecasts and puts them on the branch "data", always as one single commit so that the repository stays small.
+# Tries three times an hour, because GitHub skips most scheduled runs. Each run reads the rain gauges, and new forecasts if the last are older than 80 minutes, and puts them on the branch "data", always as one single commit so that the repository stays small.
 on:
   schedule:
     - cron: '7,27,47 * * * *'
@@ -16,21 +16,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Look how old the data is
-        id: age
-        if: github.event_name == 'schedule'
-        run: |
-          MADE=$(curl -sf "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/data/taipei.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["made"])' || echo 0)
-          [ $(( $(date +%s) - MADE )) -ge 4800 ] || echo 'fresh=yes' >> "$GITHUB_OUTPUT"
       - name: Fetch the forecasts
-        if: steps.age.outputs.fresh != 'yes'
         env:
           CWA_KEY: ${{ secrets.CWA_KEY }}
+          RENEW: ${{ github.event_name == 'push' && '1' || '' }}
         run: |
           git fetch -q --depth 1 origin data && git worktree add -q ../old FETCH_HEAD || mkdir -p ../old
           python3 fetch.py ../old ../new
       - name: Publish them
-        if: steps.age.outputs.fresh != 'yes'
         run: |
           cd ../new
           git init -q -b data

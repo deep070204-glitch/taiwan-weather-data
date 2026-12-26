@@ -5,15 +5,19 @@ Each file has the shape of an Open-Meteo reply, with more keys:
   based when its Open-Meteo part was fetched
   cwa   true if the forecast of the Central Weather Administration is in it
   from  the first hour that comes from the Central Weather Administration
+  was   what was forecast for the hours that now hold what the rain gauges measured
+  seen  the hours that hold it
 
 Usage: CWA_KEY=... python3 fetch.py <folder with the last files> <folder for the new ones>
+While the last files are younger than 80 minutes, only the gauges are read, to stay within Open-Meteo's free limit.
 """
-import gzip, json, os, sys, time, urllib.error, urllib.parse, urllib.request
+import gzip, json, math, os, sys, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 ZONE = timezone(timedelta(hours=8))
 CWA = 'https://opendata.cwa.gov.tw/api/v1/rest/datastore/F-D0047-%03d?format=JSON&Authorization='
+STATIONS = 'https://opendata.cwa.gov.tw/api/v1/rest/datastore/%s?format=JSON&Authorization='
 HOURLY = 'temperature_2m,apparent_temperature,precipitation,precipitation_probability,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,snowfall'
 WINDS = {'北': 0, '東北': 45, '東': 90, '東南': 135, '南': 180, '西南': 225, '西': 270, '西北': 315}
 
@@ -273,7 +277,7 @@ def lay(place, near, week, last, foggy):
                 if i < first or n in ('precipitation', 'snowfall', 'weather_code', 'precipitation_probability'):
                     copy.hourly[n][i] = old[n][j]
             fresh = place['hourly']
-            if (old['precipitation'][j] or 0) >= .1 > (fresh['precipitation'][i] or 0) and (old['precipitation_probability'][j] or 0) < 50:
+            if old['time'][j] not in last.get('seen', []) and (old['precipitation'][j] or 0) >= .1 > (fresh['precipitation'][i] or 0) and (old['precipitation_probability'][j] or 0) < 50:
                 # unlikely rain that has not come, as Open-Meteo knows by now
                 copy.hourly['precipitation'][i] = copy.hourly['snowfall'][i] = 0
                 cover = copy.hourly['cloud_cover'][i] or 0
@@ -282,16 +286,108 @@ def lay(place, near, week, last, foggy):
     place['hourly'] = copy.hourly
     place['cwa'] = True
     place['from'] = copy.hourly['time'][first]
+    if last and last.get('seen'):
+        place['seen'] = last['seen']
+
+
+# ---------- what the stations measure ----------
+
+def stations(key):
+    """The rain gauges and the weather stations, as (latitude, longitude, values), without those that have been silent for long"""
+    def load(name):
+        found = []
+        for s in get(STATIONS % name + urllib.parse.quote(key))['records']['Station']:
+            try:
+                spot = next(c for c in s['GeoInfo']['Coordinates'] if c['CoordinateName'] == 'WGS84')
+                if time.time() - datetime.fromisoformat(s['ObsTime']['DateTime']).timestamp() < 2700:
+                    found.append((float(spot['StationLatitude']), float(spot['StationLongitude']), s.get('RainfallElement') or s['WeatherElement']))
+            except (KeyError, StopIteration, TypeError, ValueError):
+                continue
+        print(f'{name}: {len(found)} stations', flush=True)
+        return found
+    gauges = []
+    for lat, lon, v in load('O-A0002-001'):
+        ten, hour = (number(v[k]['Precipitation']) for k in ('Past10Min', 'Past1hr'))
+        if ten is not None and hour is not None and min(ten, hour) >= 0:  # negative numbers stand for a fault
+            gauges.append((lat, lon, (ten, hour)))
+    return gauges, [(lat, lon, v['Weather']) for lat, lon, v in load('O-A0003-001') if v['Weather'] != '-99']
+
+
+def nearest(place, found, count, limit):
+    """The values of the nearest stations, at most `limit` kilometres away"""
+    def far(s):
+        return math.hypot((s[0] - place['lat']) * 111, (s[1] - place['lon']) * 111 * math.cos(math.radians(place['lat'])))
+    return [s[2] for s in sorted((s for s in found if far(s) <= limit), key=far)[:count]]
+
+
+def rain_now(gauges, sky):
+    """Millimetres an hour that fall now, 0 when it is dry, None when the stations do not tell. A gauge counts steps of half a millimetre, so a drizzle can escape it."""
+    seen = any('雨' in w for w in sky)
+    if not gauges:
+        return .4 if seen else None
+    wet = [ten for ten, _ in gauges if ten > 0]
+    if gauges[0][0] > 0 or len(wet) > 1:
+        return round(min(sum(wet) / len(wet) * 6, max(max(hour for _, hour in gauges) * 2, .5)), 1)
+    if seen:
+        return .4
+    return 0 if len(gauges) > 1 and all(hour == 0 for _, hour in gauges) else None
+
+
+MEASURED = 'precipitation', 'weather_code', 'cloud_cover'
+
+
+def this_hour(now=None):
+    return datetime.fromtimestamp(now or time.time(), ZONE).strftime('%Y-%m-%dT%H:00')
+
+
+def restore(forecast, now=None):
+    """Gives an hour still to come its forecast back."""
+    h = forecast['hourly']
+    for t, values in forecast.pop('was', {}).items():
+        if t > this_hour(now) and t in h['time']:
+            for n, v in zip(MEASURED, values):
+                h[n][h['time'].index(t)] = v
+
+
+def measure(place, forecast, gauges, sky, now=None):
+    """Puts what the stations measure into the hours around now."""
+    h = forecast['hourly']
+    restore(forecast, now)
+    where = {t: i for i, t in enumerate(h['time'])}
+    begin = this_hour(now)
+    seen = [t for t in forecast.pop('seen', []) if t in where and t <= begin]
+    mm = rain_now(nearest(place, gauges, 3, 10), nearest(place, sky, 1, 10))
+    i = where.get(begin)
+    if mm is not None and i is not None and i + 1 < len(h['time']):
+        was = {}
+        for j in (i, i + 1):
+            if (h['snowfall'][j] or 0) > 0 or h['temperature_2m'][j] is None or h['temperature_2m'][j] < 2:
+                continue  # the gauges do not measure snow
+            was[h['time'][j]] = [h[n][j] for n in MEASURED]
+            seen.append(h['time'][j])
+            if mm:
+                h['cloud_cover'][j] = max(h['cloud_cover'][j] or 0, 80)
+                if h['weather_code'][j] not in (95, 96, 99):
+                    h['weather_code'][j] = 61 if mm < 2.5 else 63 if mm < 8 else 65
+            elif (h['weather_code'][j] or 0) >= 50:
+                cover = h['cloud_cover'][j] or 0
+                h['weather_code'][j] = 0 if cover < 25 else 2 if cover < 75 else 3
+            h['precipitation'][j] = mm
+        if was:
+            forecast['was'] = was
+    if seen:
+        forecast['seen'] = sorted(set(seen))
+    return mm
 
 
 # ---------- all together ----------
 
-def main(old, new):
-    places = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'places.json')))
-    near, week = township_forecasts(os.environ['CWA_KEY'].strip())
+def renew(places, lasts, key):
+    """New forecasts for all places"""
+    near, week = township_forecasts(key)
     if not near:
         sys.exit('No forecast from the Central Weather Administration.')
-    lasts, laid = [read(old, p['key']) for p in places], 0
+    laid = 0
     try:
         forecasts = base(places)
     except RuntimeError as error:  # the free limit is per address, and GitHub's machines share theirs
@@ -299,7 +395,6 @@ def main(old, new):
             sys.exit(f'No forecast to lay the official one over: {error}')
         print('goes on with the last files:', error)
         forecasts = [{'hourly': {k: list(v) for k, v in f['hourly'].items()}, 'daily': f['daily'], 'based': f['based']} for f in lasts]
-    os.makedirs(new, exist_ok=True)
     for place, forecast, last in zip(places, forecasts, lasts):
         now = int(time.time())
         forecast.update(key=place['key'], made=now, based=forecast.get('based', now), cwa=False)
@@ -308,9 +403,30 @@ def main(old, new):
         except (KeyError, IndexError, TypeError, ValueError) as error:
             print(place['key'], 'keeps Open-Meteo alone:', repr(error))
         laid += forecast['cwa']
+    print(f'{laid} of {len(places)} places have the official forecast')
+    return forecasts
+
+
+def main(old, new):
+    places = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'places.json')))
+    key = os.environ['CWA_KEY'].strip()
+    lasts = [read(old, p['key']) for p in places]
+    for last in filter(None, lasts):
+        restore(last)
+    if all(lasts) and time.time() - min(f['made'] for f in lasts) < 4800 and not os.environ.get('RENEW'):
+        forecasts = lasts
+    else:
+        forecasts = renew(places, lasts, key)
+    try:
+        gauges, sky = stations(key)
+        told = [measure(p, f, gauges, sky) for p, f in zip(places, forecasts)]
+        print(f'rain now: {sum(bool(m) for m in told)}, dry: {told.count(0)}, unknown: {told.count(None)}')
+    except (RuntimeError, KeyError, TypeError, ValueError) as error:
+        print('no measurements:', repr(error))
+    os.makedirs(new, exist_ok=True)
+    for place, forecast in zip(places, forecasts):
         write(new, place['key'], forecast)
     write(new, 'counties', [f for p, f in zip(places, forecasts) if p.get('county')])
-    print(f'{laid} of {len(places)} places have the official forecast')
 
 
 def read(folder, name):
