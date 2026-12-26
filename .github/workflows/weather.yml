@@ -1,33 +1,13 @@
-name: Weather
-# Tries three times an hour, because GitHub skips most scheduled runs. Each run reads the rain gauges, and new forecasts if the last are older than 80 minutes, and puts them on the branch "data", always as one single commit so that the repository stays small.
+name: Probe
 on:
-  schedule:
-    - cron: '7,27,47 * * * *'
-  workflow_dispatch:
   push:
-    branches: [main]
-permissions:
-  contents: write
-concurrency:
-  group: weather
+    branches: [obs-test]
 jobs:
-  fetch:
+  probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch the forecasts
-        env:
+      - env:
           CWA_KEY: ${{ secrets.CWA_KEY }}
-          RENEW: ${{ github.event_name == 'push' && '1' || '' }}
-        run: |
-          git fetch -q --depth 1 origin data && git worktree add -q ../old FETCH_HEAD || mkdir -p ../old
-          python3 fetch.py ../old ../new
-      - name: Publish them
-        run: |
-          cd ../new
-          git init -q -b data
-          git add .
-          git -c user.name=weather -c user.email=weather@users.noreply.github.com commit -qm "Forecasts of $(TZ=Asia/Taipei date '+%F %H:%M')"
-          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ github.token }}' | base64 -w0)" push -qf "https://github.com/$GITHUB_REPOSITORY" data
-
+        run: python3 probe.py
