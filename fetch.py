@@ -307,14 +307,14 @@ def lay(place, near, week, last, foggy):
 # ---------- what the stations measure ----------
 
 def stations(key):
-    """The rain gauges and the weather stations, as (latitude, longitude, values), without those that have been silent for long"""
-    def load(name):
+    """The rain gauges, the skies and the thermometers of the stations, as (latitude, longitude, value), without those that have been silent for long"""
+    def load(name, silent=2700):
         found = []
         for s in get(STATIONS % name + urllib.parse.quote(key))['records']['Station']:
             try:
                 spot = next(c for c in s['GeoInfo']['Coordinates'] if c['CoordinateName'] == 'WGS84')
-                if time.time() - datetime.fromisoformat(s['ObsTime']['DateTime']).timestamp() < 2700:
-                    found.append((float(spot['StationLatitude']), float(spot['StationLongitude']), s.get('RainfallElement') or s['WeatherElement']))
+                if time.time() - datetime.fromisoformat(s['ObsTime']['DateTime']).timestamp() < silent:
+                    found.append((float(spot['StationLatitude']), float(spot['StationLongitude']), s.get('RainfallElement') or {**s['WeatherElement'], 'high': s['GeoInfo'].get('StationAltitude')}))
             except (KeyError, StopIteration, TypeError, ValueError):
                 continue
         print(f'{name}: {len(found)} stations', flush=True)
@@ -324,7 +324,58 @@ def stations(key):
         ten, hour = (number(v[k]['Precipitation']) for k in ('Past10Min', 'Past1hr'))
         if ten is not None and hour is not None and min(ten, hour) >= 0:  # negative numbers stand for a fault
             gauges.append((lat, lon, (ten, hour)))
-    return gauges, [(lat, lon, v['Weather']) for lat, lon, v in load('O-A0003-001') if v['Weather'] != '-99']
+    staffed = load('O-A0003-001')
+    warm = []
+    for lat, lon, v in staffed + load('O-A0001-001', 5400):  # these report once an hour
+        degrees, high = number(v.get('AirTemperature')), number(v['high'])
+        if degrees is not None and high is not None and -20 < degrees < 45:
+            warm.append((lat, lon, (degrees, high)))
+    return gauges, [(lat, lon, v['Weather']) for lat, lon, v in staffed if v['Weather'] != '-99'], list({s[:2]: s for s in reversed(warm)}.values())  # some are in both lists
+
+
+def degrees_now(place, warm):
+    """The temperature at a place, from the three nearest stations at about its height; None when there is none. It falls by 0.6 degrees every 100 metres."""
+    high = place.get('alt')
+    if high is None:
+        return None
+    level = [(lat, lon, (lat, lon, degrees + (own - high) * .006)) for lat, lon, (degrees, own) in warm if abs(own - high) < 150]
+    near = nearest(place, level, 3, 12)
+    if not near:
+        return None
+    parts = [(1 / max(math.hypot((lat - place['lat']) * 111, (lon - place['lon']) * 111 * math.cos(math.radians(place['lat']))), 1), v) for lat, lon, v in near]
+    middle = sorted(v for _, v in parts)[len(parts) // 2]
+    parts = [(w, v) for w, v in parts if abs(v - middle) < 3]  # a broken thermometer among three
+    return sum(w * v for w, v in parts) / sum(w for w, _ in parts)
+
+
+def unadjust(forecast, now=None):
+    """Gives this hour and those to come the temperatures of the forecast back."""
+    h = forecast['hourly']
+    for t, values in forecast.pop('unadjusted', {}).items():
+        if t >= this_hour(now) and t in h['time']:
+            i = h['time'].index(t)
+            h['temperature_2m'][i], h['apparent_temperature'][i] = values
+
+
+def adjust(place, forecast, warm, now=None):
+    """Lets the forecast begin at the measured temperature: the difference counts in full this hour and the next, and fades within six hours."""
+    h, begin = forecast['hourly'], this_hour(now)
+    unadjust(forecast, now)
+    measured = degrees_now(place, warm)
+    if measured is None or begin not in h['time'] or h['temperature_2m'][h['time'].index(begin)] is None:
+        return None
+    first = h['time'].index(begin)
+    off = max(-6, min(6, measured - h['temperature_2m'][first]))
+    kept = {}
+    for k, share in enumerate((1, 1, .8, .6, .4, .2)):
+        i = first + k
+        if i < len(h['time']) and h['temperature_2m'][i] is not None:
+            kept[h['time'][i]] = [h['temperature_2m'][i], h['apparent_temperature'][i]]
+            for n in ('temperature_2m', 'apparent_temperature'):
+                if h[n][i] is not None:
+                    h[n][i] = round(h[n][i] + off * share, 1)
+    forecast['unadjusted'] = kept
+    return off
 
 
 def nearest(place, found, count, limit):
@@ -450,14 +501,17 @@ def main(old, new):
     lasts = [read(old, p['key']) for p in places]
     for last in filter(None, lasts):
         restore(last)
+        unadjust(last)
     if all(lasts) and time.time() - min(f['made'] for f in lasts) < 4800 and not os.environ.get('RENEW'):
         forecasts = lasts
     else:
         forecasts = renew(places, lasts, key)
     try:
-        gauges, sky = stations(key)
+        gauges, sky, warm = stations(key)
         told = [measure(p, f, gauges, sky) for p, f in zip(places, forecasts)]
         print(f'rain now: {sum(bool(m) for m in told)}, dry: {told.count(0)}, unknown: {told.count(None)}')
+        offs = [o for o in (adjust(p, f, warm) for p, f in zip(places, forecasts)) if o is not None]
+        print(f'temperature measured for {len(offs)} places, differs from the forecast by {sum(map(abs, offs)) / max(len(offs), 1):.1f} degrees on average')
     except (RuntimeError, KeyError, TypeError, ValueError) as error:
         print('no measurements:', repr(error))
     for forecast in forecasts:
