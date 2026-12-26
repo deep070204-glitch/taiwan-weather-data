@@ -1,3 +1,4 @@
+import subprocess;subprocess.run('git fetch -q --depth 1 origin data',shell=True)
 import os,json,math,urllib.parse,statistics as st
 import fetch as f
 from datetime import datetime
@@ -15,7 +16,7 @@ P=json.load(open('places.json'));E={}
 import urllib.request
 for i in range(0,len(P),100):
     b=P[i:i+100]
-    try: E.update(zip([p['key'] for p in b],json.load(urllib.request.urlopen('https://api.open-meteo.com/v1/elevation?latitude='+','.join(str(p['lat']) for p in b)+'&longitude='+','.join(str(p['lon']) for p in b)))['elevation']))
+    try: E.update(zip([p['key'] for p in b],json.load(urllib.request.urlopen('https://api.open-meteo.com/v1/elevation?latitude='+','.join(str(p['lat']) for p in b)+'&longitude='+','.join(str(p['lon']) for p in b),timeout=15))['elevation']))
     except Exception as e: print('elevation',e)
 print('ELEV',json.dumps({k:round(v) for k,v in E.items()}))
 z=(25.0685,121.5335)
@@ -23,7 +24,7 @@ for s in sorted(S.values(),key=lambda s:far(*z,s))[:12]: print(round(far(*z,s),1
 import urllib.request
 D=[]
 for p in P:
-    try: x=json.load(urllib.request.urlopen(f'https://raw.githubusercontent.com/deep070204-glitch/taiwan-weather-data/data/{p["key"]}.json'))
+    try: x=json.loads(subprocess.run(['git','show',f'FETCH_HEAD:{p["key"]}.json'],capture_output=True).stdout)
     except Exception: continue
     h=x['hourly'];v=h['temperature_2m'][h['time'].index(f.this_hour())]
     n=[s for s in S.values() if far(p['lat'],p['lon'],s)<12 and abs(s[3]-E.get(p['key'],0))<150];n.sort(key=lambda s:far(p['lat'],p['lon'],s));n=n[:3]
