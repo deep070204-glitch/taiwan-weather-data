@@ -18,7 +18,7 @@
      "buildVersion": "21",
      "date": "2026-12-27",
      "localizedDescription": "請直接更新，不要先刪除 App，邀請碼才會留著\n・修好「我的天氣」第一張「目前位置」點不進去的問題\n【環境頁】\n・新的「環境」頁：AQI、PM2.5、PM10、紫外線一次看\n・小圓點用顏色提醒，紅色要注意\n・可以選先看 AQI 或 PM2.5\n【小島】\n・河水會流動，風越大海浪越高\n・空氣不好時起霧霾，路人戴口罩\n・1 月 1 日零點，天空出現 Happy New Year 2027\n【操作】\n・「我的天氣」左滑刪除、上下拖動排順序\n・「一週」左右滑換日期\n・下面的「一天、一週、環境」也能滑動切換\n【畫面】\n・背景跟著地方、時間和天氣變色\n・按鈕更立體，晚上的面板換成淡藍紫色\n【小工具】\n・新的「環境」小工具，桌面和鎖定畫面都有\n・長方形和大型也看得到空氣和紫外線\n・鎖定畫面直接看接下來三小時",
-     "downloadURL": "https://raw.githubusercontent.com/deep070204-glitch/taiwan-weather-data/download/TaiwanWeather-0.14.ipa",
+     "downloadURL": "https://raw.githubusercontent.com/deep070204-glitch/taiwan-weather-data/download/TaiwanWeather-0.14-21.ipa",
      "size": 12874252,
      "minOSVersion": "17.0"
     }
