@@ -4,11 +4,14 @@
 
 ## 更新內容
 
-**0.14**（2026-12-27）
+**0.14**（2026-12-28）
 
 > **請直接更新，不要先刪除 App，邀請碼才會留著。**
 
-12 月 27 日下午修正：修好「我的天氣」第一張「目前位置」點不進去的問題。已經裝 0.14 的人請再更新一次。
+12 月 28 日修正，已經裝 0.14 的人請再更新一次：
+
+- 修好「一週」切到 12 月 31 日和 1 月 1 日，白天會響起煙火和歡呼聲的問題
+- 中元普渡改成照實際時間出現
 
 環境頁
 
@@ -58,7 +61,7 @@
 
 ## 下載
 
-- 直接下載：[天氣小島 0.14（ipa 檔，13 MB）](https://raw.githubusercontent.com/deep070204-glitch/taiwan-weather-data/download/TaiwanWeather-0.14-21.ipa)
+- 直接下載：[天氣小島 0.14（ipa 檔，13 MB）](https://raw.githubusercontent.com/deep070204-glitch/taiwan-weather-data/download/TaiwanWeather-0.14-23.ipa)
 - 想在側載工具裡直接收到更新，把這個網址貼到工具的「來源」：`https://raw.githubusercontent.com/deep070204-glitch/taiwan-weather-data/main/source.json`
 
 第一次打開按「領取邀請碼」就能開始用。名額有限，每台裝置領一組，領完為止。
