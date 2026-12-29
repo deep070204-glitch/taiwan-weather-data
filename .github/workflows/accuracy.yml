@@ -1,0 +1,48 @@
+name: Accuracy
+# Compares what the app showed with what the stations measured afterwards (check.py). It starts whenever "Weather" starts, but by itself, so that a fault here can never stop the weather.
+# The report goes to the branch "check", always as one single commit. The phones do not read it.
+on:
+  workflow_run:
+    workflows: [Weather]
+    types: [requested]
+  schedule:
+    - cron: '37 * * * *' # tells if "Weather" does not start any more
+  workflow_dispatch:
+  push: # only a trial: no report, no notice
+    paths: [check.py, .github/workflows/accuracy.yml]
+permissions:
+  contents: write
+  issues: write
+concurrency:
+  group: accuracy
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare
+        run: |
+          git fetch -q --depth 1 origin data && git worktree add -q ../published FETCH_HEAD
+          git fetch -q --depth 1 origin check && git worktree add -q ../old FETCH_HEAD || mkdir -p ../old
+          python3 check.py ../published "$(git -C ../published log -1 --format=%ct)" ../old ../new
+          cat ../new/README.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Notify
+        if: github.event_name != 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f ../new/notice.md ] || exit 0
+          printf '\n[看完整報告](https://github.com/%s/tree/check)\n' "$GITHUB_REPOSITORY" >> ../new/notice.md
+          open=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D" --jq '.[0].number // empty')
+          if [ -n "$open" ]; then gh issue comment "$open" --body-file ../new/notice.md
+          else gh issue create --title '天氣 App 有地方不準' --body-file ../new/notice.md --assignee "$GITHUB_REPOSITORY_OWNER"; fi
+          rm ../new/notice.md
+      - name: Publish the report
+        if: github.event_name != 'push'
+        run: |
+          cd ../new
+          git init -q -b check
+          git add .
+          git -c user.name=weather -c user.email=weather@users.noreply.github.com commit -qm "Accuracy on $(TZ=Asia/Taipei date '+%F %H:%M')"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ github.token }}' | base64 -w0)" push -qf "https://github.com/$GITHUB_REPOSITORY" check
