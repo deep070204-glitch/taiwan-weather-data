@@ -7,19 +7,19 @@
    "name": "天氣小島",
    "bundleIdentifier": "com.taiwanweather.island",
    "developerName": "IPJ.TW",
-   "subtitle": "台灣各地的立體天氣小島",
-   "localizedDescription": "台灣各地都有一座立體小島，天氣、日夜和節慶都會跟著變。測試版，名額有限。",
+   "subtitle": "台灣、香港和澳門的立體天氣小島",
+   "localizedDescription": "台灣、香港和澳門各地都有一座立體小島，天氣、日夜和節慶都會跟著變。測試版，名額有限。",
    "iconURL": "https://raw.githubusercontent.com/deep070204-glitch/taiwan-weather-data/main/icon.png",
    "tintColor": "ffc83d",
    "category": "utilities",
    "versions": [
     {
      "version": "0.14",
-     "buildVersion": "23",
-     "date": "2026-12-28",
-     "localizedDescription": "請直接更新，不要先刪除 App，邀請碼才會留著\n・修好「一週」切到 12 月 31 日和 1 月 1 日，白天會響起煙火和歡呼聲的問題\n・中元普渡改成照實際時間出現\n【環境頁】\n・新的「環境」頁：AQI、PM2.5、PM10、紫外線一次看\n・小圓點用顏色提醒，紅色要注意\n・可以選先看 AQI 或 PM2.5\n【小島】\n・河水會流動，風越大海浪越高\n・空氣不好時起霧霾，路人戴口罩\n・1 月 1 日零點，天空出現 Happy New Year 2027\n【操作】\n・「我的天氣」左滑刪除、上下拖動排順序\n・「一週」左右滑換日期\n・下面的「一天、一週、環境」也能滑動切換\n【畫面】\n・背景跟著地方、時間和天氣變色\n・按鈕更立體，晚上的面板換成淡藍紫色\n【小工具】\n・新的「環境」小工具，桌面和鎖定畫面都有\n・長方形和大型也看得到空氣和紫外線\n・鎖定畫面直接看接下來三小時",
-     "downloadURL": "https://raw.githubusercontent.com/deep070204-glitch/taiwan-weather-data/download/TaiwanWeather-0.14-23.ipa",
-     "size": 12877426,
+     "buildVersion": "26",
+     "date": "2026-12-29",
+     "localizedDescription": "請直接更新，不要先刪除 App，邀請碼才會留著\n・「搜尋」點了就直接打字找地方，不再打開選單\n【香港、澳門】\n・香港：維多利亞港和 18 區，每區一座小島\n・澳門：大三巴、媽閣、路氹等 8 座小島\n・可以開關地標名稱，空氣品質用當地政府的實測資料\n【廟會和宗教活動】\n・台灣 30 個地方、香港 8 區、澳門 4 區，日期到了就會出現，例如大甲鎮瀾宮搶頭香、長洲太平清醮、澳門苦難耶穌聖像出遊\n・香港和澳門跨年也有煙火\n【畫面】\n・多雲的時候，雲變多了",
+     "downloadURL": "https://raw.githubusercontent.com/deep070204-glitch/taiwan-weather-data/download/TaiwanWeather-0.14-26.ipa",
+     "size": 16635549,
      "minOSVersion": "17.0"
     }
    ],
