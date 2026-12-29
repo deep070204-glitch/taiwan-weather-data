@@ -15,11 +15,11 @@
    "versions": [
     {
      "version": "0.14",
-     "buildVersion": "26",
-     "date": "2026-12-29",
-     "localizedDescription": "請直接更新，不要先刪除 App，邀請碼才會留著\n・「搜尋」點了就直接打字找地方，不再打開選單\n【香港、澳門】\n・香港：維多利亞港和 18 區，每區一座小島\n・澳門：大三巴、媽閣、路氹等 8 座小島\n・可以開關地標名稱，空氣品質用當地政府的實測資料\n【廟會和宗教活動】\n・台灣 30 個地方、香港 8 區、澳門 4 區，日期到了就會出現，例如大甲鎮瀾宮搶頭香、長洲太平清醮、澳門苦難耶穌聖像出遊\n・香港和澳門跨年也有煙火\n【畫面】\n・多雲的時候，雲變多了",
-     "downloadURL": "https://raw.githubusercontent.com/deep070204-glitch/taiwan-weather-data/download/TaiwanWeather-0.14-26.ipa",
-     "size": 16635549,
+     "buildVersion": "34",
+     "date": "2026-12-30",
+     "localizedDescription": "請直接蓋過舊版更新，用同一張憑證簽名，不要先刪除 App，不然可能要重新輸入邀請碼\n【我的天氣和搜尋】\n・搜尋按鈕移到上面，景點和各縣市都收進搜尋裡\n・點一個地方，小島會像卡片一樣從下面升起，可以先看看，再決定要不要加到我的天氣\n・切換卡片更快更順，按鈕更立體\n・下面的框框平常收起來，點「一天」「一週」「環境」才打開\n【小島】\n・台灣的小島也可以顯示地標名稱\n・船全部換成現代的船，澳門加上港珠澳大橋\n・廟會和過年多了人潮，路邊也有攤販\n・修好大樓、招牌和地板閃爍的問題\n【其他】\n・新增繁體中文（香港）\n・動畫預覽可以直接搜尋地點\n・生日和紀念日「先看看當天的小島」改成卡片顯示",
+     "downloadURL": "https://raw.githubusercontent.com/deep070204-glitch/taiwan-weather-data/download/TaiwanWeather-0.14-34.ipa",
+     "size": 16926046,
      "minOSVersion": "17.0"
     }
    ],
