@@ -20,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 ZONE = timezone(timedelta(hours=8))
 CWA = 'https://opendata.cwa.gov.tw/api/v1/rest/datastore/F-D0047-%03d?format=JSON&Authorization='
 STATIONS = 'https://opendata.cwa.gov.tw/api/v1/rest/datastore/%s?format=JSON&Authorization='
+RADAR = 'https://cwaopendata.s3.ap-northeast-1.amazonaws.com/%s.json'  # the same open data as files, without a key
 AIR = 'https://data.moenv.gov.tw/api/v2/aqx_p_432?limit=1000&sort=ImportDate%20desc&format=JSON&api_key='
 HOURLY = 'temperature_2m,apparent_temperature,precipitation,precipitation_probability,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,snowfall'
 WINDS = {'北': 0, '東北': 45, '東': 90, '東南': 135, '南': 180, '西南': 225, '西': 270, '西北': 315}
@@ -398,6 +399,33 @@ def rain_now(gauges, sky):
     return 0 if len(gauges) > 1 and all(hour == 0 for _, hour in gauges) else None
 
 
+def radar():
+    """What the radar estimates for the past hour and expects for the next one: two functions that give the millimetres at a place, None outside the map"""
+    def load(name):
+        data = get(RADAR % name, 2)['cwaopendata']['dataset']
+        about = data['datasetInfo']['parameterSet']
+        west, south, step = (float(about[k]) for k in ('StartPointLongitude', 'StartPointLatitude', 'GridResolution'))
+        wide, tall = int(about['GridDimensionX']), int(about['GridDimensionY'])
+        values = [float(v) for v in data['contents']['content'].replace('\n', ',').split(',') if v.strip()]
+        if len(values) != wide * tall:
+            raise ValueError('radar: wrong size')
+        if time.time() - datetime.fromisoformat(about['DateTime']).timestamp() > 2700:
+            raise ValueError('radar: too old')
+
+        def at(place):
+            x, y = round((place['lon'] - west) / step), round((place['lat'] - south) / step)
+            return values[y * wide + x] if 0 <= x < wide and 0 <= y < tall else None
+        return at
+    return load('Observation/O-B0045-001'), load('Forecast/F-B0046-001')
+
+
+def drizzles(place, maps):
+    """True if the radar sees a light rain that fell in the past hour and goes on. Gauges miss it, as they count steps of half a millimetre."""
+    past, coming = (at(place) for at in maps)
+    return past is not None and coming is not None and past >= .25 and coming >= .2
+
+
+DRIZZLE = .3  # millimetres an hour; the app calls it rain from 0.2 on
 MEASURED = 'precipitation', 'weather_code', 'cloud_cover'
 
 
@@ -414,7 +442,7 @@ def restore(forecast, now=None):
                 h[n][h['time'].index(t)] = v
 
 
-def measure(place, forecast, gauges, sky, now=None):
+def measure(place, forecast, gauges, sky, now=None, maps=None):
     """Puts what the stations measure into the hours around now."""
     h = forecast['hourly']
     restore(forecast, now)
@@ -422,20 +450,27 @@ def measure(place, forecast, gauges, sky, now=None):
     clock, begin = datetime.fromtimestamp(now or time.time(), ZONE), this_hour(now)
     seen = [t for t in forecast.pop('seen', []) if t in where and t <= begin]
     mm = rain_now(nearest(place, gauges, 3, 10), nearest(place, sky, 1, 10))
+    told = mm
+    if not mm and maps and drizzles(place, maps):
+        mm = DRIZZLE
     i = where.get(begin)
     if mm is not None and i is not None and i + 1 < len(h['time']):
         was = {}
         # The app draws a mixture of two hours, so from half past on the hour after the next shows already; it stays dry when it was to rain little.
         dry_on = not mm and clock.minute >= 30 and i + 2 < len(h['time']) and (h['precipitation'][i + 2] or 0) < 1
-        for j in (i, i + 1, i + 2) if dry_on else (i, i + 1):
+        # A drizzle is so little that this mixture would soon fall below what the app calls rain, so it needs the hour after the next too.
+        wet_on = mm == DRIZZLE and clock.minute >= 30 and i + 2 < len(h['time'])
+        for j in (i, i + 1, i + 2) if dry_on or wet_on else (i, i + 1):
             if (h['snowfall'][j] or 0) > 0 or h['temperature_2m'][j] is None or h['temperature_2m'][j] < 2:
                 continue  # the gauges do not measure snow
+            if mm == DRIZZLE and (told is None or j == i + 2) and (h['precipitation'][j] or 0) >= DRIZZLE:
+                continue  # the forecast has rain already, and no gauge speaks against it
             was[h['time'][j]] = [h[n][j] for n in MEASURED]
             seen.append(h['time'][j])
             if mm:
                 h['cloud_cover'][j] = max(h['cloud_cover'][j] or 0, 80)
                 if h['weather_code'][j] not in (95, 96, 99):
-                    h['weather_code'][j] = 61 if mm < 2.5 else 63 if mm < 8 else 65
+                    h['weather_code'][j] = 51 if mm == DRIZZLE else 61 if mm < 2.5 else 63 if mm < 8 else 65
             elif (h['weather_code'][j] or 0) >= 50:
                 cover = h['cloud_cover'][j] or 0
                 h['weather_code'][j] = 0 if cover < 25 else 2 if cover < 75 else 3
@@ -508,8 +543,13 @@ def main(old, new):
         forecasts = renew(places, lasts, key)
     try:
         gauges, sky, warm = stations(key)
-        told = [measure(p, f, gauges, sky) for p, f in zip(places, forecasts)]
-        print(f'rain now: {sum(bool(m) for m in told)}, dry: {told.count(0)}, unknown: {told.count(None)}')
+        try:
+            maps = radar()
+        except (RuntimeError, KeyError, TypeError, ValueError) as error:
+            print('no radar:', repr(error))
+            maps = None
+        told = [measure(p, f, gauges, sky, maps=maps) for p, f in zip(places, forecasts)]
+        print(f'rain now: {sum(bool(m) for m in told)}, of these drizzle seen by the radar: {told.count(DRIZZLE)}, dry: {told.count(0)}, unknown: {told.count(None)}')
         offs = [o for o in (adjust(p, f, warm) for p, f in zip(places, forecasts)) if o is not None]
         print(f'temperature measured for {len(offs)} places, differs from the forecast by {sum(map(abs, offs)) / max(len(offs), 1):.1f} degrees on average')
     except (RuntimeError, KeyError, TypeError, ValueError) as error:
