@@ -4,9 +4,16 @@
 
 ## 更新內容
 
-**0.14**（2026-12-30，第 35 次編譯）
+**0.14**（2026-12-30，第 37 次編譯）
 
 > **請直接蓋過舊版更新，用同一張憑證簽名，不要先刪除 App，不然可能要重新輸入邀請碼。**
+
+第 37 次編譯
+
+- iOS 17.4 以前的 iPhone 不會再停在「小島搭建中…」，iOS 17.0 以上都能開
+- 下面的卡片整張變立體，打開和收起更順
+- 紅毛城、新北市政府、天下為公等 12 個被擋住的招牌，正面就看得到
+- 竹崎、湖口和香港離島的車不再擦到東西
 
 第 35 次編譯修好的
 
@@ -53,7 +60,7 @@
 
 ## 下載
 
-- 直接下載：[天氣小島 0.14（ipa 檔，17 MB）](https://raw.githubusercontent.com/deep070204-glitch/taiwan-weather-data/download/TaiwanWeather-0.14-35.ipa)
+- 直接下載：[天氣小島 0.14（ipa 檔，17 MB）](https://raw.githubusercontent.com/deep070204-glitch/taiwan-weather-data/download/TaiwanWeather-0.14-37.ipa)
 - 想在側載工具裡直接收到更新，把這個網址貼到工具的「來源」：`https://raw.githubusercontent.com/deep070204-glitch/taiwan-weather-data/main/source.json`
 
 第一次打開按「領取邀請碼」就能開始用。名額有限，每台裝置領一組，領完為止。
