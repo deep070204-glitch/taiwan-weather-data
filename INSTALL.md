@@ -11,6 +11,8 @@
 <a href="guide/3-forecast.jpg"><img src="guide/3-forecast.jpg" width="360" alt="一天、一週、環境"></a>
 <a href="guide/4-places.jpg"><img src="guide/4-places.jpg" width="360" alt="我的天氣"></a>
 <a href="guide/5-settings.jpg"><img src="guide/5-settings.jpg" width="360" alt="設定"></a>
+<a href="guide/6-widgets.jpg"><img src="guide/6-widgets.jpg" width="360" alt="小工具有哪些"></a>
+<a href="guide/7-add-widget.jpg"><img src="guide/7-add-widget.jpg" width="360" alt="怎麼加入小工具"></a>
 
 ## 更新內容
 
