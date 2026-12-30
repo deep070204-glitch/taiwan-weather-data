@@ -18,6 +18,7 @@ OFF = 3              # degrees that count as wrong
 RAIN_RUN = 6         # so many measurements in a row with wrong rain (about an hour and a half) are worth a notice
 HEAT_RUN = 3         # the same for the temperature (most stations report once an hour)
 QUIET = 86400        # seconds between two notices
+AIR_OLD = 8100       # seconds after which the newest air quality reading is too old; normally it is at most two hours old
 DAYS = 14            # days that the report remembers
 MISSED, FALSE, HEAT = 'missed', 'false', 'heat'
 
@@ -127,7 +128,7 @@ def without_station(warm):
 
 # ---------- comparing ----------
 
-EMPTY = {'files': [], 'last': {}, 'runs': {}, 'days': {}, 'broad': 0, 'notice': 0}
+EMPTY = {'files': [], 'last': {}, 'runs': {}, 'days': {}, 'broad': 0, 'notice': 0, 'air': 0}
 COUNTS = 'wet', MISSED, 'dry', FALSE, 'heats', 'sum', HEAT  # what is counted for each place and day
 
 
@@ -221,7 +222,7 @@ def total_of(days):
     return out
 
 
-def report(state, names, wrong, now):
+def report(state, names, wrong, now, air):
     def row(label, days):
         c = dict(zip(COUNTS, map(sum, zip(*total_of(days).values())))) if any(days) else dict.fromkeys(COUNTS, 0)
 
@@ -236,6 +237,7 @@ def report(state, names, wrong, now):
              row('今天', [state['days'][dates[-1]]] if dates else []), row('最近 7 天', [state['days'][d] for d in dates[-7:]]), '']
     if state.get('alone'):
         lines += [f"沒有測站的地方，溫度是從附近測站推算的。輪流遮住每一站來試，推算平均差 {state['alone']:.1f} 度。", '']
+    lines += [air or '空氣品質的實測資料正常。', '']
     bad = []
     for key, c in week.items():
         wet, missed, dry, false, heats, total, hot = c
@@ -248,6 +250,15 @@ def report(state, names, wrong, now):
     lines += ['---', '', '陣雨剛開始或剛停的幾分鐘內不符是正常的，所以只有連續不準，或全台大範圍不準，才會發通知，而且一天最多一次。',
               '只比對 5 公里內有測站的地方，而且只算能確定有雨或沒雨的時候。', '', '資料來源：[中央氣象署](https://opendata.cwa.gov.tw/)開放資料。']
     return '\n'.join(lines) + '\n'
+
+
+def air_missing(airs, at):
+    """What is wrong with the measured air quality in the published files, or None. `airs`: the key `air` of every place, None where it has none."""
+    found = [a['at'] for a in airs if a]
+    if len(found) < len(airs) / 2:  # normally 370 of 390 places have a station near
+        return f'空氣品質沒有實測：{len(airs)} 個地點只有 {len(found)} 個有測站資料。App 顯示的 PM2.5 是推估值，PM10 空白。'
+    if at - max(found) > AIR_OLD:
+        return f'空氣品質的實測已經 {(at - max(found)) / 3600:.1f} 小時沒有更新，最後一次是 {clock(max(found))}。'
 
 
 def notice(state, names, wrong, total, age, now):
@@ -276,8 +287,9 @@ def main(published, at, old, new):
     names = json.load(open(os.path.join(HERE, 'names.json')))
     now, at = time.time(), int(at)
     state = {**json.loads(json.dumps(EMPTY)), **(fetch.read(old, 'state') or {})}
+    files = {p['key']: fetch.read(published, p['key']) for p in places}
     if all(f['at'] != at for f in state['files']):
-        snaps = {p['key']: snapshot(at, f) for p in places if (f := fetch.read(published, p['key']))}
+        snaps = {k: snapshot(at, f) for k, f in files.items() if f}
         state['files'].append({'at': at, 'start': at - at % 3600, 'places': {k: s for k, s in snaps.items() if s}})
     state['files'] = sorted((f for f in state['files'] if f['at'] > now - 7200 or f['at'] == at), key=lambda f: f['at'])
     try:
@@ -294,9 +306,14 @@ def main(published, at, old, new):
     print('compared:', {k: round(v, 1) for k, v in total.items()}, 'files:', len(state['files']))
     os.makedirs(new, exist_ok=True)
     text = notice(state, names, wrong, total, now - at, now)
+    air = air_missing([f and f.get('air') for f in files.values()], at)
+    print('air quality:', air or 'measured')
+    if air and now - state['air'] >= QUIET:  # counts by itself, so that another notice of the day cannot hide it
+        state['air'] = now
+        text = '\n\n'.join(filter(None, (air, text)))
     if text:
         open(os.path.join(new, 'notice.md'), 'w').write(text)
-    open(os.path.join(new, 'README.md'), 'w').write(report(state, names, wrong, now))
+    open(os.path.join(new, 'README.md'), 'w').write(report(state, names, wrong, now, air))
     fetch.write(new, 'state', state)
 
 
