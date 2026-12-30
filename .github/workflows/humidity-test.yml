@@ -1,0 +1,22 @@
+# TEMPORARY: a full run that publishes nothing
+name: Humidity test
+on:
+  push:
+    branches: [claude/project-thread-udmp3f]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch, publish nothing
+        env:
+          CWA_KEY: ${{ secrets.CWA_KEY }}
+          MOENV_KEY: ${{ secrets.MOENV_KEY }}
+          RENEW: '1'
+        run: |
+          git fetch -q --depth 1 origin data && git worktree add -q ../old FETCH_HEAD
+          python3 fetch.py ../old ../new
+          python3 probe.py ../new
