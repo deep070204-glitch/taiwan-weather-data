@@ -22,7 +22,7 @@ CWA = 'https://opendata.cwa.gov.tw/api/v1/rest/datastore/F-D0047-%03d?format=JSO
 STATIONS = 'https://opendata.cwa.gov.tw/api/v1/rest/datastore/%s?format=JSON&Authorization='
 RADAR = 'https://cwaopendata.s3.ap-northeast-1.amazonaws.com/%s.json'  # the same open data as files, without a key
 AIR = 'https://data.moenv.gov.tw/api/v2/aqx_p_432?limit=1000&sort=ImportDate%20desc&format=JSON&api_key='
-HOURLY = 'temperature_2m,apparent_temperature,precipitation,precipitation_probability,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,snowfall'
+HOURLY = 'temperature_2m,apparent_temperature,precipitation,precipitation_probability,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,snowfall,relative_humidity_2m'
 WINDS = {'北': 0, '東北': 45, '東': 90, '東南': 135, '南': 180, '西南': 225, '西': 270, '西北': 315}
 
 
@@ -227,6 +227,13 @@ def lay_week(hours, week, after):
         if chance is not None:
             for i in range(max(a, after + 1), b + 1):
                 h['precipitation_probability'][i] = round(chance)
+    for a, b, v in hours.spans(week.get('平均相對濕度', [])):  # Open-Meteo's curve, moved to the official mean of the half day
+        mean, a = number(v.get('RelativeHumidity')), max(a, after + 1)
+        known = [i for i in range(a, b + 1) if h['relative_humidity_2m'][i] is not None]
+        if mean is not None and known:
+            off = mean - sum(h['relative_humidity_2m'][i] for i in known) / len(known)
+            for i in known:
+                h['relative_humidity_2m'][i] = round(min(max(h['relative_humidity_2m'][i] + off, 0), 100))
     for a, b, v in hours.spans(week.get('天氣現象', [])):
         if b > after:
             paint(h, max(a, after + 1), b, v['Weather'], short=False)
@@ -238,6 +245,8 @@ def lay_near(hours, near):
     for name, value, to in (('溫度', 'Temperature', 'temperature_2m'), ('體感溫度', 'ApparentTemperature', 'apparent_temperature')):
         for i, v in between(hours.points(near.get(name, []), value)).items():
             h[to][i] = round(v, 1)
+    for i, v in between(hours.points(near.get('相對濕度', []), 'RelativeHumidity')).items():
+        h['relative_humidity_2m'][i] = round(v)
     for i, v in between(hours.points(near.get('風速', []), 'WindSpeed')).items():
         h['wind_speed_10m'][i] = round(v * 3.6, 1)
     for t in near.get('風向', []):
