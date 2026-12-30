@@ -2,6 +2,16 @@
 
 免費，需要自己用側載工具簽名安裝。
 
+## 使用說明
+
+可以手動更新：按主畫面右下方的圓形箭頭，變成打勾就完成了。點圖片可以放大。
+
+<a href="guide/1-refresh.jpg"><img src="guide/1-refresh.jpg" width="360" alt="手動更新：按右下方的圓形箭頭"></a>
+<a href="guide/2-main.jpg"><img src="guide/2-main.jpg" width="360" alt="主畫面每個按鍵的功能"></a>
+<a href="guide/3-forecast.jpg"><img src="guide/3-forecast.jpg" width="360" alt="一天、一週、環境"></a>
+<a href="guide/4-places.jpg"><img src="guide/4-places.jpg" width="360" alt="我的天氣"></a>
+<a href="guide/5-settings.jpg"><img src="guide/5-settings.jpg" width="360" alt="設定"></a>
+
 ## 更新內容
 
 **0.14**（2026-12-30，第 39 次編譯）
