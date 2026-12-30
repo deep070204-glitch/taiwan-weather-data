@@ -26,11 +26,11 @@ HOURLY = 'temperature_2m,apparent_temperature,precipitation,precipitation_probab
 WINDS = {'北': 0, '東北': 45, '東': 90, '東南': 135, '南': 180, '西南': 225, '西': 270, '西北': 315}
 
 
-def get(url, tries=4):
+def get(url, tries=4, headers={}):
     """The JSON behind an address. An error never names the address, because it can hold the key."""
     for n in range(tries):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers={'Accept-Encoding': 'gzip'}), timeout=60) as reply:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={'Accept-Encoding': 'gzip', **headers}), timeout=60) as reply:
                 body = reply.read()
                 return json.loads(gzip.decompress(body) if reply.headers.get('Content-Encoding') == 'gzip' else body)
         except urllib.error.HTTPError as error:
@@ -484,7 +484,7 @@ def measure(place, forecast, gauges, sky, now=None, maps=None):
 
 def air_stations(key):
     """The stations for air quality, as (latitude, longitude, {aqi, pm, pm10, site, at})"""
-    reply = get(AIR + urllib.parse.quote(key))
+    reply = get(AIR + urllib.parse.quote(key), headers={'User-Agent': 'weather-data/1.0'})  # since 2026-12-30 their site turns Python's own name away (403, error code 1010)
     found = {}
     for s in reply if isinstance(reply, list) else reply['records']:
         try:
