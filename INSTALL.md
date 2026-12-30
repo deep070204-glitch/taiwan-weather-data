@@ -4,9 +4,15 @@
 
 ## 更新內容
 
-**0.14**（2026-12-30，第 37 次編譯）
+**0.14**（2026-12-30，第 39 次編譯）
 
 > **請直接蓋過舊版更新，用同一張憑證簽名，不要先刪除 App，不然可能要重新輸入邀請碼。**
+
+第 39 次編譯
+
+- 下面的卡片和按鍵換成新的霧面白質感，選到的「一天／一週／環境」更清楚
+- 切換「一天」「一週」「環境」時，小島和卡片一起動，不再卡一下
+- 把時間拉過天亮和天黑更順
 
 第 37 次編譯
 
@@ -60,7 +66,7 @@
 
 ## 下載
 
-- 直接下載：[天氣小島 0.14（ipa 檔，17 MB）](https://raw.githubusercontent.com/deep070204-glitch/taiwan-weather-data/download/TaiwanWeather-0.14-37.ipa)
+- 直接下載：[天氣小島 0.14（ipa 檔，17 MB）](https://raw.githubusercontent.com/deep070204-glitch/taiwan-weather-data/download/TaiwanWeather-0.14-39.ipa)
 - 想在側載工具裡直接收到更新，把這個網址貼到工具的「來源」：`https://raw.githubusercontent.com/deep070204-glitch/taiwan-weather-data/main/source.json`
 
 第一次打開按「領取邀請碼」就能開始用。名額有限，每台裝置領一組，領完為止。
